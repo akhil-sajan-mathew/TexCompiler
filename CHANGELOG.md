@@ -11,6 +11,8 @@
 - Add `texcompiler mcp`, a stdio MCP server with `compile_latex`, `render_pdf_page`,
   `read_log` and `doctor` tools confined to a project root, plus a Claude Code
   plugin and setup guides for MCP clients and CLI-only agents (docs/AI.md).
+- Add `texcompiler serve --project DIR`: recompile on every save and show the PDF
+  and errors at `/preview`, keeping the last good PDF; loopback only.
 
 ## 2.0.0-rc.1 — Rust cutover candidate
 

@@ -82,6 +82,12 @@ command = "texcompiler"
 args = ["mcp"]
 ```
 
+## Watch the agent work
+
+Run `texcompiler serve --project <folder>` in a terminal and open
+<http://127.0.0.1:8001/preview>. Every edit the agent saves is recompiled and
+shown there, with errors listed by file and line. This needs no MCP setup.
+
 ## Agents without MCP
 
 Add this to the project's `AGENTS.md` (or your agent's instructions file):

@@ -235,7 +235,7 @@ pub(crate) async fn run_compile(args: CompileArgs, worker: PathBuf) -> (u8, Comp
 }
 
 /// A `.tex` file is the main file of its folder; a folder must contain `main.tex`.
-fn resolve_input(input: &Path) -> Result<(PathBuf, String), String> {
+pub fn resolve_input(input: &Path) -> Result<(PathBuf, String), String> {
     let input = input
         .canonicalize()
         .map_err(|error| format!("cannot open {}: {error}", input.display()))?;
@@ -285,15 +285,13 @@ fn is_build_output(name: &str) -> bool {
     .any(|suffix| name.ends_with(suffix))
 }
 
-/// Read the project folder: regular files only, skipping hidden entries, build output
-/// and the PDF being written. Returns the project, main source text and warnings.
-fn load_project(
-    root: &Path,
-    main: &str,
-    output: &Path,
-) -> Result<(Project, String, Vec<String>), String> {
+pub(crate) type ProjectFiles = (Vec<(String, PathBuf)>, Vec<String>);
+
+/// The files a compile sends: regular files only, skipping hidden entries, links, build
+/// output and the PDF being written. Returns (project-relative path, path) pairs and warnings.
+pub(crate) fn project_files(root: &Path, output: &Path) -> Result<ProjectFiles, String> {
     let output = output.canonicalize().ok();
-    let mut files = BTreeMap::new();
+    let mut files = Vec::new();
     let mut warnings = Vec::new();
     let mut pending = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, prefix)) = pending.pop() {
@@ -329,10 +327,23 @@ fn load_project(
                 ));
                 continue;
             }
-            let bytes = fs::read(entry.path())
-                .map_err(|error| format!("cannot read {relative}: {error}"))?;
-            files.insert(relative, bytes);
+            files.push((relative, entry.path()));
         }
+    }
+    Ok((files, warnings))
+}
+
+/// Read the project folder (see [`project_files`]). Returns the project, main source and warnings.
+fn load_project(
+    root: &Path,
+    main: &str,
+    output: &Path,
+) -> Result<(Project, String, Vec<String>), String> {
+    let (paths, warnings) = project_files(root, output)?;
+    let mut files = BTreeMap::new();
+    for (relative, path) in paths {
+        let bytes = fs::read(&path).map_err(|error| format!("cannot read {relative}: {error}"))?;
+        files.insert(relative, bytes);
     }
     let source = files
         .get(main)

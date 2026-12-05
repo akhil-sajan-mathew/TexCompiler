@@ -143,6 +143,19 @@ In Claude Code:
 /plugin install texcompiler --marketplace akhil-sajan-mathew/TexCompiler
 ```
 
+### Live preview
+
+Watch a project while you (or an agent) edit it. Each save recompiles, and
+<http://127.0.0.1:8001/preview> shows the PDF and the errors. After a failed
+compile it keeps showing the last good PDF:
+
+```text
+texcompiler serve --project paper/
+```
+
+The preview only answers on loopback addresses, to requests whose Host is `localhost`,
+`127.0.0.1` or `[::1]`.
+
 ## Run with the shell launchers
 
 ```sh

@@ -44,3 +44,5 @@ jobs:
         run: cargo test --locked --test host_backends -- --include-ignored tectonic
       - name: Compile through the MCP server
         run: cargo test --locked --test mcp_stdio -- --include-ignored compiles
+      - name: Recompile through the live preview
+        run: cargo test --locked --test preview -- --include-ignored
