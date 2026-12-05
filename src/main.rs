@@ -20,7 +20,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Run the HTTP service and browser IDE (the default). Configured by TEXCOMPILER_* variables.
-    Serve,
+    Serve {
+        /// Watch this folder (or main .tex file), recompile on every change and show the
+        /// PDF with its errors at /preview. Loopback addresses only.
+        #[arg(long)]
+        project: Option<PathBuf>,
+    },
     /// Compile a .tex file (or a folder with main.tex) to PDF.
     ///
     /// Exit codes: 0 success, 1 document error or timeout, 2 invalid input, 3 no usable compiler.
@@ -46,7 +51,9 @@ enum Commands {
 }
 
 fn main() -> ExitCode {
-    let command = Cli::parse().command.unwrap_or(Commands::Serve);
+    let command = Cli::parse()
+        .command
+        .unwrap_or(Commands::Serve { project: None });
     // The worker speaks JSON on stdout and may run inside the sandbox: no runtime, no logging.
     if let Commands::Worker = command {
         return match texcompiler::compiler::worker_main() {
@@ -88,13 +95,14 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            Commands::Serve | Commands::Worker => match serve(worker).await {
+            Commands::Serve { project } => match serve(worker, project).await {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("error: {error}");
                     ExitCode::FAILURE
                 }
             },
+            Commands::Worker => unreachable!("handled before the runtime starts"),
         }
     })
 }
@@ -107,7 +115,7 @@ fn worker_path() -> std::io::Result<PathBuf> {
     }
 }
 
-async fn serve(worker: PathBuf) -> Result<(), Box<dyn Error>> {
+async fn serve(worker: PathBuf, project: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -149,9 +157,28 @@ async fn serve(worker: PathBuf) -> Result<(), Box<dyn Error>> {
             "TeX runs unsandboxed; compile trusted documents only"
         );
     }
+    let preview = match project {
+        Some(project) => {
+            if !config.bind.ip().is_loopback() {
+                return Err("--project serves local files; bind to a loopback address".into());
+            }
+            let (root, main) = cli::resolve_input(&project)?;
+            Some(texcompiler::preview::router(
+                root.join(main),
+                backend,
+                worker.clone(),
+            ))
+        }
+        None => None,
+    };
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
-    tracing::info!(address = %listener.local_addr()?, backend = backend.name(), "Rust service listening");
-    let app = texcompiler::backend_router(worker, backend, config.token).await;
+    let address = listener.local_addr()?;
+    tracing::info!(%address, backend = backend.name(), "Rust service listening");
+    let mut app = texcompiler::backend_router(worker, backend, config.token).await;
+    if let Some(preview) = preview {
+        tracing::info!("live preview at http://{address}/preview");
+        app = app.merge(preview);
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             #[cfg(unix)]
