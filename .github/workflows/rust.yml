@@ -23,3 +23,18 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/web/*.test.mjs
+  portability:
+    # shortcut: non-blocking until the Phase 1 backend work makes compilation portable.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal
+      - run: cargo build --locked --bins
+      - run: cargo test --locked --all-features
