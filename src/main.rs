@@ -34,6 +34,12 @@ enum Commands {
         #[arg(long)]
         install_tectonic: bool,
     },
+    /// Serve the Model Context Protocol on stdio for AI harnesses (Claude Code, Cursor, Codex...).
+    Mcp {
+        /// Project root; every path a client sends must stay inside it [default: current folder].
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
     /// Internal: the compile worker started by the service. Not for direct use.
     #[command(hide = true)]
     Worker,
@@ -72,6 +78,16 @@ fn main() -> ExitCode {
                 json,
                 install_tectonic,
             } => ExitCode::from(cli::doctor(json, install_tectonic, worker).await),
+            Commands::Mcp { root } => {
+                let root = root.unwrap_or_else(|| PathBuf::from("."));
+                match texcompiler::mcp::serve(&root, worker).await {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
             Commands::Serve | Commands::Worker => match serve(worker).await {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {

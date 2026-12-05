@@ -1,0 +1,12 @@
+{
+  "name": "texcompiler",
+  "owner": { "name": "TexCompiler" },
+  "metadata": { "description": "LaTeX to PDF tools for AI coding agents." },
+  "plugins": [
+    {
+      "name": "texcompiler",
+      "source": "./plugins/texcompiler",
+      "description": "Compile LaTeX to PDF with structured errors and page previews."
+    }
+  ]
+}

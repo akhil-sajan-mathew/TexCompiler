@@ -1,0 +1,8 @@
+{
+  "name": "texcompiler",
+  "version": "0.1.0",
+  "description": "Compile LaTeX to PDF with structured errors and page previews, through the texcompiler MCP server.",
+  "homepage": "https://github.com/akhil-sajan-mathew/TexCompiler",
+  "license": "See the repository",
+  "keywords": ["latex", "tex", "pdf"]
+}

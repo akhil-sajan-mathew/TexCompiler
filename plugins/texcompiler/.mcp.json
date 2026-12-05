@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "texcompiler": {
+      "command": "texcompiler",
+      "args": ["mcp"]
+    }
+  }
+}
