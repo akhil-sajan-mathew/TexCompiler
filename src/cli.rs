@@ -47,8 +47,8 @@ pub struct CompileArgs {
 }
 
 #[derive(Debug, Default, Serialize)]
-struct CompileReport {
-    ok: bool,
+pub(crate) struct CompileReport {
+    pub(crate) ok: bool,
     /// Machine-readable failure kind: invalid_input, unavailable, compilation_failed, timeout.
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<&'static str>,
@@ -113,7 +113,7 @@ fn print_human(report: &CompileReport) {
     }
 }
 
-async fn run_compile(args: CompileArgs, worker: PathBuf) -> (u8, CompileReport) {
+pub(crate) async fn run_compile(args: CompileArgs, worker: PathBuf) -> (u8, CompileReport) {
     let (root, main) = match resolve_input(&args.input) {
         Ok(found) => found,
         Err(message) => return (EXIT_USAGE, CompileReport::failure("invalid_input", message)),
@@ -263,7 +263,7 @@ fn resolve_input(input: &Path) -> Result<(PathBuf, String), String> {
 }
 
 /// Windows canonical paths start with `\\?\`; drop it for local drives so paths read normally.
-fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+pub(crate) fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
         _ => path,
@@ -358,7 +358,7 @@ struct BackendStatus {
 }
 
 #[derive(Debug, Serialize)]
-struct DoctorReport {
+pub(crate) struct DoctorReport {
     platform: String,
     /// What `auto` picks right now.
     auto_backend: Option<Backend>,
@@ -367,7 +367,7 @@ struct DoctorReport {
     hints: Vec<String>,
 }
 
-fn doctor_report() -> DoctorReport {
+pub(crate) fn doctor_report() -> DoctorReport {
     let backends: Vec<_> = [Backend::Sandbox, Backend::Local, Backend::Tectonic]
         .into_iter()
         .map(|backend| {

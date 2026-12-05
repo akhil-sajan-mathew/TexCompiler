@@ -4,6 +4,7 @@
 |---|---|
 | src/main.rs | Subcommands (serve, compile, doctor, hidden worker), listener and signals |
 | src/cli.rs | `compile` and `doctor` commands, JSON reports, Tectonic installer |
+| src/mcp.rs | `texcompiler mcp`: stdio MCP tools confined to a project root |
 | src/api/ | HTTP routes, auth/admission, JSON/ZIP adaptation and embedded web delivery |
 | src/compiler/ | Engines/detection, supervisor, sandbox, worker and typed protocol |
 | src/config/ | Validated bind/PORT/token configuration |
@@ -15,6 +16,8 @@
 | scripts/verification/ | Browser/container and migration evidence tooling |
 | deploy/ | Container policy, systemd template and environment example |
 | docs/ | Current guides, evidence and clearly historical plans |
+| plugins/texcompiler/ | Claude Code plugin: MCP server config and the latex-compile skill |
+| .claude-plugin/ | Marketplace manifest so the plugin installs from this repository |
 | .github/workflows/ | Fast/native/container/dependency and gated release checks |
 
 Cargo.toml/Cargo.lock and platform-standard Dockerfile/Compose/Procfile remain

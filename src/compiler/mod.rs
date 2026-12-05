@@ -4,7 +4,7 @@ pub use backend::{Backend, managed_bin_dir};
 mod diagnostics;
 pub use diagnostics::{Diagnostic, parse_diagnostics};
 mod engine;
-pub(crate) use backend::{find_tectonic, sandbox_tools_present};
+pub(crate) use backend::{find_in_path, find_tectonic, sandbox_tools_present};
 pub use engine::Engine;
 pub(crate) use engine::job_name;
 mod native;

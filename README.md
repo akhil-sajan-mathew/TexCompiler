@@ -131,6 +131,18 @@ Exit codes: `0` success, `1` document error or timeout, `2` invalid input,
 `error` is one of `invalid_input`, `unavailable`, `compilation_failed`, `timeout`.
 Agents should fix `diagnostics` by file and line, then compile again.
 
+### AI tools (MCP)
+
+`texcompiler mcp` serves Model Context Protocol tools (`compile_latex`,
+`render_pdf_page`, `read_log`, `doctor`) to Claude Code, Claude Desktop, Cursor,
+VS Code, Codex and other MCP clients. Setup snippets for each, plus a Claude Code
+plugin, are in [docs/AI.md](docs/AI.md).
+In Claude Code:
+
+```text
+/plugin install texcompiler --marketplace akhil-sajan-mathew/TexCompiler
+```
+
 ## Run with the shell launchers
 
 ```sh

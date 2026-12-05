@@ -8,6 +8,9 @@
   codes), `doctor` (`--install-tectonic`) and an internal `worker` subcommand; the
   separate `texcompiler-worker` binary is gone.
 - Host-backend timeouts and cancellations kill the whole worker process tree.
+- Add `texcompiler mcp`, a stdio MCP server with `compile_latex`, `render_pdf_page`,
+  `read_log` and `doctor` tools confined to a project root, plus a Claude Code
+  plugin and setup guides for MCP clients and CLI-only agents (docs/AI.md).
 
 ## 2.0.0-rc.1 — Rust cutover candidate
 

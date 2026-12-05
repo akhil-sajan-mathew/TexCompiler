@@ -4,6 +4,7 @@
 mod api;
 pub mod cli;
 pub mod config;
+pub mod mcp;
 
 /// Build the versioned foundation routes without enabling compilation.
 pub fn router() -> axum::Router {
