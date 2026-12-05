@@ -330,3 +330,8 @@ Read [development](docs/DEVELOPMENT.md), [architecture](docs/ARCHITECTURE.md),
 [migration/rollback](docs/MIGRATION.md), [benchmarks](docs/BENCHMARKS.md),
 [structure](docs/STRUCTURE.md), [versioning](docs/VERSIONING.md) and
 [changelog](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE). The container's seccomp profile in `deploy/` keeps its own
+Apache-2.0 license ([deploy/LICENSE.seccomp](deploy/LICENSE.seccomp)).
