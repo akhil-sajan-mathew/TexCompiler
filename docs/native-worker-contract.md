@@ -15,7 +15,7 @@ Validate the entire project, main-file existence and file/directory collisions
 before creating a private tempfile workspace. Only regular files are created;
 no externally writable project root or archive extraction is accepted here.
 
-A same-build `texcompiler-worker` Rust helper runs inside Linux Bubblewrap. stdin is a bounded JSON
+The same binary, started as `texcompiler worker`, runs inside Linux Bubblewrap. stdin is a bounded JSON
 request (engine and main path); stdout is a bounded JSON result containing PDF
 base64, logs, warnings, page count, engine version and runner method, or a typed
 failure. Compiler stdout/stderr go to bounded sandbox files, not the protocol.

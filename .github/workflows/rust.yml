@@ -24,22 +24,21 @@ jobs:
           node-version: '22'
       - run: node --test tests/web/*.test.mjs
   portability:
-    # shortcut: non-blocking until the Phase 1 backend work makes compilation portable.
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
       - run: cargo build --locked --bins
       - run: cargo test --locked --all-features
-      - uses: wtfjoke/setup-tectonic@v3
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Tectonic through the CLI (pinned, checksum-verified)
+        run: cargo run --locked -- doctor --install-tectonic
+      - name: Compile a fixture through the CLI
+        run: cargo run --locked -- compile fixtures/multi-file/main.tex --json
       - name: Compile on the Tectonic host backend
         run: cargo test --locked --test host_backends -- --include-ignored tectonic

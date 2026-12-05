@@ -72,9 +72,10 @@ impl NativeCompiler {
         self.backend
     }
 
-    /// Shorten the wall deadline. Values above the 120-second ceiling are capped.
+    /// Set the wall deadline (default 120 s, the HTTP service's limit). Capped at
+    /// 10 minutes; the CLI uses longer deadlines for first-run package downloads.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout.min(Duration::from_secs(120));
+        self.timeout = timeout.min(Duration::from_secs(600));
         self
     }
 
@@ -102,7 +103,6 @@ impl NativeCompiler {
         if !worker.is_file() || (backend == Backend::Sandbox && !sandbox_tools_present()) {
             return Err(NativeError::Unavailable);
         }
-        let timeout = self.timeout;
         let request = serde_json::to_vec(&Request {
             engine,
             main_file: project.main_file().into(),
@@ -141,13 +141,9 @@ impl NativeCompiler {
                 };
                 let mut child = match &output {
                     None => sandbox::command(workspace.path(), &worker),
-                    Some(output) => sandbox::host_command(
-                        workspace.path(),
-                        output.path(),
-                        &worker,
-                        backend,
-                        timeout,
-                    ),
+                    Some(output) => {
+                        sandbox::host_command(workspace.path(), output.path(), &worker, backend)
+                    }
                 }
                 .spawn()?;
                 let result = tokio::select! {
@@ -156,6 +152,11 @@ impl NativeCompiler {
                     _ = sender.closed() => Err(NativeError::Protocol),
                 };
                 if child.try_wait().ok().flatten().is_none() {
+                    // Host workers can leave latexmk/engine children; the sandbox
+                    // PID namespace already dies with its child.
+                    if let (Some(_), Some(pid)) = (&output, child.id()) {
+                        sandbox::kill_tree(pid).await;
+                    }
                     let _ = child.kill().await;
                 }
                 let _ = child.wait().await;

@@ -6,10 +6,7 @@ use texcompiler::{
 };
 
 fn compiler(backend: Backend) -> NativeCompiler {
-    NativeCompiler::with_backend(
-        PathBuf::from(env!("CARGO_BIN_EXE_texcompiler-worker")),
-        backend,
-    )
+    NativeCompiler::with_backend(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler")), backend)
 }
 
 fn project(source: &str) -> Project {
@@ -64,4 +61,21 @@ async fn tectonic_backend_compiles_and_reports_file_line_errors() {
 #[ignore = "requires pdflatex and latexmk (TeX Live or MiKTeX) on PATH"]
 async fn local_backend_compiles_and_reports_file_line_errors() {
     compiles_and_reports_errors(Backend::Local, Engine::PdfLatex, "latexmk").await;
+}
+
+#[tokio::test]
+#[ignore = "requires tectonic on PATH; first run downloads its package bundle"]
+async fn tectonic_backend_timeout_returns_promptly() {
+    // An endless macro expansion: only the deadline (and the process-tree kill) stops it.
+    let started = std::time::Instant::now();
+    let error = compiler(Backend::Tectonic)
+        .with_timeout(std::time::Duration::from_secs(5))
+        .compile(
+            project(r"\documentclass{article}\begin{document}\def\x{\x}\x\end{document}"),
+            Engine::XeLatex,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, NativeError::Timeout), "{error}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
 }

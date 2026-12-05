@@ -1,8 +1,8 @@
-//! Rust API foundation and experimental isolated Linux native worker.
-//! Production HTTP compilation remains served by Python.
+//! LaTeX to PDF: HTTP service and browser IDE, command line, and isolated or host compile workers.
 #![forbid(unsafe_code)]
 
 mod api;
+pub mod cli;
 pub mod config;
 
 /// Build the versioned foundation routes without enabling compilation.

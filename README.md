@@ -11,11 +11,11 @@ No Python interpreter is needed by the service or included in its runtime image.
 |---|---|---|
 | Direct Cargo, no shell launcher | `cargo build --locked --bins` then `cargo run --locked --bin texcompiler` | Rust and native tools below |
 | Release binaries, no shell launcher | `cargo build --locked --release --bins` then `./target/release/texcompiler` | Native tools below |
-| Convenience shell launcher | `./run.sh` or `./run-rust.sh` | Same native dependencies; builds both binaries |
+| Convenience shell launcher | `./run.sh` or `./run-rust.sh` | Same native dependencies; builds and serves |
 | Docker Compose | `docker compose up --build -d` | Docker Engine, Compose plugin and a compatible Linux host |
 
-The HTTP binary automatically finds the worker beside itself. Always build or
-install **both** binaries together.
+`texcompiler` is a single executable: `serve` (the default) runs the HTTP service,
+`compile` and `doctor` are the command line, and it runs its own compile worker.
 
 ### Backends: where TeX runs
 
@@ -102,6 +102,34 @@ For a different local port:
 ```sh
 TEXCOMPILER_BIND=127.0.0.1:9000 ./target/release/texcompiler
 ```
+
+## Command line (for people and AI agents)
+
+```sh
+texcompiler doctor                     # what works here, with install hints
+texcompiler doctor --install-tectonic  # zero-setup XeLaTeX: pinned, checksum-verified Tectonic
+texcompiler compile paper/main.tex     # writes paper/main.pdf and paper/main.log
+texcompiler compile paper --json       # a folder means paper/main.tex; one JSON object on stdout
+```
+
+The main file's folder is the project. Hidden entries, TeX build output and links
+are skipped; projects are limited to 256 files and 20 MiB. `--engine` and
+`--backend` default to `auto`; `--out` changes the PDF path; `--timeout` defaults
+to 300 seconds (the first Tectonic compile downloads packages).
+
+Exit codes: `0` success, `1` document error or timeout, `2` invalid input,
+`3` no usable backend/engine. With `--json`, failures look like:
+
+```json
+{"ok":false,"error":"compilation_failed","message":"1 error(s)","pdf":null,
+ "log":"paper/main.log","pages":0,"engine":"xelatex","backend":"tectonic",
+ "isolated":false,"method":null,
+ "diagnostics":[{"file":"main.tex","line":4,"message":"Undefined control sequence"}],
+ "warnings":[]}
+```
+
+`error` is one of `invalid_input`, `unavailable`, `compilation_failed`, `timeout`.
+Agents should fix `diagnostics` by file and line, then compile again.
 
 ## Run with the shell launchers
 
@@ -199,7 +227,7 @@ rejected. Remote clients must configure authentication.
 | TEXCOMPILER_BIND | 127.0.0.1:8001 | Explicit numeric listener; overrides PORT |
 | PORT | unset | Bind 0.0.0.0 to platform port |
 | TEXCOMPILER_API_TOKEN | unset | Optional bearer token for compilation |
-| TEXCOMPILER_WORKER | Sibling binary | Trusted same-build helper path |
+| TEXCOMPILER_WORKER | This executable | Trusted same-build worker path (advanced) |
 | TEXCOMPILER_BACKEND | auto | sandbox, local, tectonic or auto (see Backends) |
 | TEXCOMPILER_ALLOW_UNSANDBOXED | unset | Set to 1 to allow a host backend on a non-loopback address |
 | RUST_LOG | info | Log filter; tokens/source are not logged |

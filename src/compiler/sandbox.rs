@@ -1,5 +1,5 @@
 use super::Backend;
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{path::Path, process::Stdio};
 use tokio::process::Command;
 
 pub(crate) fn command(project: &Path, worker: &Path) -> Command {
@@ -86,6 +86,7 @@ pub(crate) fn command(project: &Path, worker: &Path) -> Command {
         "--nofile=128",
         "--core=0",
         "/worker",
+        "worker",
     ]);
     command
         .env_clear()
@@ -99,20 +100,22 @@ pub(crate) fn command(project: &Path, worker: &Path) -> Command {
 /// Unsandboxed host worker: TeX runs as the current user, so only trusted
 /// documents belong here. Shell escape stays off and TeX Live's file access is
 /// restricted to the project (`openin_any`/`openout_any=p`); MiKTeX ignores those.
+/// The worker leads its own process group so [`kill_tree`] reaches every TeX child.
 pub(crate) fn host_command(
     project: &Path,
     output: &Path,
     worker: &Path,
     backend: Backend,
-    timeout: Duration,
 ) -> Command {
     let mut command = Command::new(worker);
+    #[cfg(unix)]
+    command.process_group(0);
     command
+        .arg("worker")
         .current_dir(project)
         .env_remove("TEXCOMPILER_SANDBOX")
         .env("TEXCOMPILER_WORKER_MODE", backend.name())
         .env("TEXCOMPILER_OUTPUT", output)
-        .env("TEXCOMPILER_TIMEOUT_MS", timeout.as_millis().to_string())
         .env("TEXMFOUTPUT", output)
         .env("openin_any", "p")
         .env("openout_any", "p")
@@ -122,6 +125,28 @@ pub(crate) fn host_command(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     command
+}
+
+/// Kill a host worker and every process it started (latexmk, perl, engines).
+pub(crate) async fn kill_tree(pid: u32) {
+    #[cfg(unix)]
+    if let Some(group) = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    }
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let _ = Command::new(Path::new(&root).join("System32").join("taskkill.exe"))
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

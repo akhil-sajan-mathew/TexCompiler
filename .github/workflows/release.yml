@@ -28,10 +28,10 @@ jobs:
           node -e 'const fs=require("node:fs"); const version=fs.readFileSync("Cargo.toml","utf8").match(/^version = "([^"]+)"/m)[1]; if(process.env.GITHUB_REF_NAME!==`v${version}`)process.exit(1)'
       - run: rustup toolchain install 1.100.0 --profile minimal
       - run: cargo build --locked --release --bins
-      - name: Package both native binaries and operational guides
+      - name: Package the native binary and operational guides
         run: |
           mkdir -p dist/package/docs
-          cp target/release/texcompiler target/release/texcompiler-worker README.md dist/package/
+          cp target/release/texcompiler README.md dist/package/
           cp docs/INSTALLATION.md docs/DEPLOYMENT.md docs/API.md docs/SECURITY.md dist/package/docs/
           bash scripts/dev/collect-rust-licenses.sh dist/package/licenses
           tar -C dist/package -czf "dist/texcompiler-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" .

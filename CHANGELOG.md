@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add `local` (host TeX Live/MiKTeX) and `tectonic` backends so compilation works on
+  Windows and macOS; failed compiles return file/line diagnostics.
+- Ship one `texcompiler` executable with `serve`, `compile` (`--json`, stable exit
+  codes), `doctor` (`--install-tectonic`) and an internal `worker` subcommand; the
+  separate `texcompiler-worker` binary is gone.
+- Host-backend timeouts and cancellations kill the whole worker process tree.
+
 ## 2.0.0-rc.1 — Rust cutover candidate
 
 - Use Rust for native compilation and deployment, and retire legacy Python application files.
