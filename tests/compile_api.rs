@@ -103,8 +103,7 @@ async fn ide_is_served_without_python_or_template_placeholders() {
 #[tokio::test]
 #[ignore = "requires Linux sandbox and installed native TeX"]
 async fn rust_http_returns_real_pdf_and_metadata() {
-    let app =
-        texcompiler::native_router(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler-worker"))).await;
+    let app = texcompiler::native_router(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler"))).await;
     for engine in ["pdflatex", "xelatex", "lualatex"] {
         let response=app.clone().oneshot(Request::post("/compile").header("content-type","application/json").body(Body::from(json!({"code":include_str!("../fixtures/basic/main.tex"),"compiler":engine}).to_string())).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
@@ -165,8 +164,7 @@ async fn zip_traversal_is_rejected_before_worker_availability() {
 #[tokio::test]
 #[ignore = "requires Linux sandbox and native TeX"]
 async fn json_projects_and_zip_bundles_return_pdf() {
-    let app =
-        texcompiler::native_router(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler-worker"))).await;
+    let app = texcompiler::native_router(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler"))).await;
     let main = include_str!("../fixtures/multi-file/main.tex");
     let body = include_str!("../fixtures/multi-file/body.tex");
     let json_request = Request::post("/api/v1/projects/compile")
@@ -200,8 +198,7 @@ async fn json_projects_and_zip_bundles_return_pdf() {
 #[tokio::test]
 #[ignore = "requires Linux sandbox and pdfLaTeX"]
 async fn compile_api_honors_explicit_compiler_and_returns_diagnostics() {
-    let app =
-        texcompiler::native_router(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler-worker"))).await;
+    let app = texcompiler::native_router(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler"))).await;
     let (status,body)=request(app,"/compile",json!({"code":r"\documentclass{article}\usepackage{fontspec}\begin{document}Hello\end{document}","compiler":"pdflatex"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "Compilation failed");

@@ -47,7 +47,6 @@ RUN if [ -n "$UBUNTU_SNAPSHOT" ]; then \
 FROM scratch AS runtime
 COPY --from=tex-build /runtime-root/ /
 COPY --from=rust-build /build/target/release/texcompiler /usr/local/bin/texcompiler
-COPY --from=rust-build /build/target/release/texcompiler-worker /usr/local/bin/texcompiler-worker
 COPY --from=rust-build /rust-licenses /app/rust-licenses
 USER 10001:10001
 WORKDIR /app

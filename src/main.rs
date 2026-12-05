@@ -1,11 +1,97 @@
 #![forbid(unsafe_code)]
 
-use std::{env, error::Error};
-use texcompiler::{compiler::Backend, config::ServiceConfig};
+use clap::{Parser, Subcommand};
+use std::{env, error::Error, path::PathBuf, process::ExitCode};
+use texcompiler::{
+    cli::{self, CompileArgs},
+    compiler::Backend,
+    config::ServiceConfig,
+};
 use tracing_subscriber::EnvFilter;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+/// LaTeX to PDF: an HTTP service with a browser IDE, and a command line for people and AI agents.
+#[derive(Parser)]
+#[command(name = "texcompiler", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Run the HTTP service and browser IDE (the default). Configured by TEXCOMPILER_* variables.
+    Serve,
+    /// Compile a .tex file (or a folder with main.tex) to PDF.
+    ///
+    /// Exit codes: 0 success, 1 document error or timeout, 2 invalid input, 3 no usable compiler.
+    Compile(CompileArgs),
+    /// Show which backends and engines work here, with install hints.
+    Doctor {
+        /// Print one JSON object instead of text.
+        #[arg(long)]
+        json: bool,
+        /// Download the pinned, checksum-verified Tectonic and cache its TeX packages.
+        #[arg(long)]
+        install_tectonic: bool,
+    },
+    /// Internal: the compile worker started by the service. Not for direct use.
+    #[command(hide = true)]
+    Worker,
+}
+
+fn main() -> ExitCode {
+    let command = Cli::parse().command.unwrap_or(Commands::Serve);
+    // The worker speaks JSON on stdout and may run inside the sandbox: no runtime, no logging.
+    if let Commands::Worker = command {
+        return match texcompiler::compiler::worker_main() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("error: cannot start runtime: {error}");
+            return ExitCode::from(cli::EXIT_UNAVAILABLE);
+        }
+    };
+    let worker = match worker_path() {
+        Ok(worker) => worker,
+        Err(error) => {
+            eprintln!("error: cannot locate this executable: {error}");
+            return ExitCode::from(cli::EXIT_UNAVAILABLE);
+        }
+    };
+    runtime.block_on(async move {
+        match command {
+            Commands::Compile(args) => ExitCode::from(cli::compile(args, worker).await),
+            Commands::Doctor {
+                json,
+                install_tectonic,
+            } => ExitCode::from(cli::doctor(json, install_tectonic, worker).await),
+            Commands::Serve | Commands::Worker => match serve(worker).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            },
+        }
+    })
+}
+
+/// This same executable runs as the worker unless TEXCOMPILER_WORKER names another.
+fn worker_path() -> std::io::Result<PathBuf> {
+    match env::var_os("TEXCOMPILER_WORKER") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => env::current_exe(),
+    }
+}
+
+async fn serve(worker: PathBuf) -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -49,12 +135,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(address = %listener.local_addr()?, backend = backend.name(), "Rust service listening");
-    let worker = env::var_os("TEXCOMPILER_WORKER")
-        .map(std::path::PathBuf::from)
-        .unwrap_or(
-            env::current_exe()?
-                .with_file_name(format!("texcompiler-worker{}", env::consts::EXE_SUFFIX)),
-        );
     let app = texcompiler::backend_router(worker, backend, config.token).await;
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

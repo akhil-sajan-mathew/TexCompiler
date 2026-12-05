@@ -72,6 +72,11 @@ impl Project {
         &self.main_file
     }
 
+    #[cfg(test)]
+    pub(crate) fn file_names(&self) -> Vec<&str> {
+        self.files.keys().map(String::as_str).collect()
+    }
+
     /// Create a fresh workspace containing only validated regular files.
     ///
     /// # Errors

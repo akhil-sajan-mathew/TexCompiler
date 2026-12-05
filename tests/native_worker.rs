@@ -12,7 +12,7 @@ fn source(code: &str) -> Project {
     .unwrap()
 }
 fn compiler() -> NativeCompiler {
-    NativeCompiler::new(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler-worker")))
+    NativeCompiler::new(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler")))
 }
 
 #[tokio::test]
@@ -127,7 +127,8 @@ async fn explicit_engine_is_never_silently_changed() {
 
 #[test]
 fn helper_refuses_unsandboxed_startup() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_texcompiler-worker"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_texcompiler"))
+        .arg("worker")
         .env_clear()
         .output()
         .unwrap();

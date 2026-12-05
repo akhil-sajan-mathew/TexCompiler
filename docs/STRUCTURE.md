@@ -2,8 +2,8 @@
 
 | Area | Ownership |
 |---|---|
-| src/main.rs | Configuration, listener and signal handling |
-| src/bin/texcompiler-worker.rs | Internal worker entry point |
+| src/main.rs | Subcommands (serve, compile, doctor, hidden worker), listener and signals |
+| src/cli.rs | `compile` and `doctor` commands, JSON reports, Tectonic installer |
 | src/api/ | HTTP routes, auth/admission, JSON/ZIP adaptation and embedded web delivery |
 | src/compiler/ | Engines/detection, supervisor, sandbox, worker and typed protocol |
 | src/config/ | Validated bind/PORT/token configuration |

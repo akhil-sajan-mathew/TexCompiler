@@ -53,7 +53,7 @@ impl Backend {
             Some(Self::Sandbox)
         } else if !Self::Local.engines().is_empty() {
             Some(Self::Local)
-        } else if find_in_path("tectonic").is_some() {
+        } else if find_tectonic().is_some() {
             Some(Self::Tectonic)
         } else {
             None
@@ -73,8 +73,18 @@ impl Backend {
         match self {
             Self::Sandbox => Some(PathBuf::from(engine.executable())).filter(|path| path.is_file()),
             Self::Local => find_in_path(engine.command()),
-            Self::Tectonic if engine == Engine::XeLatex => find_in_path("tectonic"),
+            Self::Tectonic if engine == Engine::XeLatex => find_tectonic(),
             Self::Tectonic => None,
+        }
+    }
+
+    /// Pdflatex when available (the historical default), else the first installed engine.
+    pub fn default_engine(self) -> Option<Engine> {
+        let engines = self.engines();
+        if engines.contains(&Engine::PdfLatex) {
+            Some(Engine::PdfLatex)
+        } else {
+            engines.first().copied()
         }
     }
 
@@ -100,6 +110,28 @@ pub(crate) fn find_in_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(&file))
         .find(|path| path.is_file())
+}
+
+/// Per-user folder for tools TexCompiler installs itself (`doctor --install-tectonic`).
+pub fn managed_bin_dir() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support")
+    } else if let Some(data) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+        PathBuf::from(data)
+    } else {
+        PathBuf::from(std::env::var_os("HOME")?).join(".local/share")
+    };
+    Some(base.join("texcompiler").join("bin"))
+}
+
+/// Tectonic on PATH, else the copy `doctor --install-tectonic` placed in [`managed_bin_dir`].
+pub(crate) fn find_tectonic() -> Option<PathBuf> {
+    find_in_path("tectonic").or_else(|| {
+        let path = managed_bin_dir()?.join(format!("tectonic{}", std::env::consts::EXE_SUFFIX));
+        path.is_file().then_some(path)
+    })
 }
 
 #[cfg(test)]

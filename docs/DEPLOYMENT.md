@@ -153,7 +153,7 @@ For a first installation after building the release binaries:
 ```sh
 sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin texcompiler
 sudo install -d -m 0755 /usr/local/lib/texcompiler /etc/texcompiler
-sudo install -m 0755 target/release/texcompiler target/release/texcompiler-worker /usr/local/lib/texcompiler/
+sudo install -m 0755 target/release/texcompiler /usr/local/lib/texcompiler/
 sudo install -m 0644 deploy/systemd/texcompiler.service /etc/systemd/system/texcompiler.service
 sudo install -m 0600 deploy/texcompiler.env.example /etc/texcompiler/texcompiler.env
 sudoedit /etc/texcompiler/texcompiler.env

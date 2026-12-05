@@ -5,7 +5,7 @@ use texcompiler::{
 };
 
 fn compiler() -> NativeCompiler {
-    NativeCompiler::new(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler-worker")))
+    NativeCompiler::new(PathBuf::from(env!("CARGO_BIN_EXE_texcompiler")))
 }
 async fn compile(
     files: BTreeMap<String, Vec<u8>>,
