@@ -43,7 +43,7 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           name="texcompiler-${version}-${{ matrix.target }}"
           mkdir -p "dist/$name"
-          cp README.md CHANGELOG.md "dist/$name/"
+          cp README.md CHANGELOG.md LICENSE "dist/$name/"
           cp docs/AI.md "dist/$name/AI.md"
           bash scripts/dev/collect-rust-licenses.sh "dist/$name/licenses"
           if [[ "${{ matrix.target }}" == *windows* ]]; then
