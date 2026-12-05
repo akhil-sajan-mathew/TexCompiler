@@ -51,7 +51,7 @@ COPY --from=rust-build /build/target/release/texcompiler-worker /usr/local/bin/t
 COPY --from=rust-build /rust-licenses /app/rust-licenses
 USER 10001:10001
 WORKDIR /app
-ENV PORT=8000 RUST_LOG=info HOME=/tmp
+ENV PORT=8000 RUST_LOG=info HOME=/tmp TEXCOMPILER_BACKEND=sandbox
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 CMD curl --fail --silent "http://127.0.0.1:${PORT}/ready" || exit 1
 ENTRYPOINT ["/usr/local/bin/texcompiler"]

@@ -3,7 +3,7 @@ use super::{
     project::{self, CompileRequest},
 };
 use crate::{
-    compiler::{Engine, NativeCompiler, NativeError, detect_engine},
+    compiler::{Engine, NativeCompiler, NativeError, detect_engine, parse_diagnostics},
     workspace::Project,
 };
 use axum::{
@@ -18,10 +18,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::Path, sync::Arc};
 
 const BODY_LIMIT: usize = 32 * 1024 * 1024;
 #[derive(Clone)]
@@ -29,14 +26,16 @@ struct App {
     compiler: NativeCompiler,
     ready: bool,
     engines: Vec<&'static str>,
+    /// Recommendation baseline when a request names no compiler.
+    default_engine: Engine,
     preparations: Arc<tokio::sync::Semaphore>,
 }
 
-pub(crate) async fn router(worker: PathBuf, token: Option<String>) -> Router {
-    let compiler = NativeCompiler::new(worker);
-    let mut engines = [Engine::PdfLatex, Engine::XeLatex, Engine::LuaLatex]
+pub(crate) async fn router(compiler: NativeCompiler, token: Option<String>) -> Router {
+    let mut engines = compiler
+        .backend()
+        .engines()
         .into_iter()
-        .filter(|engine| Path::new(engine.executable()).is_file())
         .map(name)
         .collect::<Vec<_>>();
     engines.sort();
@@ -69,6 +68,7 @@ pub(crate) async fn router(worker: PathBuf, token: Option<String>) -> Router {
         compiler,
         ready,
         engines,
+        default_engine: preferred.unwrap_or(Engine::PdfLatex),
         preparations: Arc::new(tokio::sync::Semaphore::new(8)),
     };
     Router::new()
@@ -204,7 +204,11 @@ async fn compile(
         status: e.status(),
         body: json!({"error":"Invalid compile request"}),
     })?;
-    let prepared = prepare(&app.preparations, move || project::prepare(request)).await?;
+    let default = app.default_engine;
+    let prepared = prepare(&app.preparations, move || {
+        project::prepare(request, default)
+    })
+    .await?;
     execute(app, prepared).await
 }
 
@@ -264,8 +268,9 @@ async fn bundle(
         }
     }
     let bytes = file.ok_or_else(|| ApiError::bad("Invalid bundle", "Missing ZIP file"))?;
+    let default = app.default_engine;
     let prepared = prepare(&app.preparations, move || {
-        project::unzip(bytes, main, engine)
+        project::unzip(bytes, main, engine, default)
     })
     .await?;
     execute(app, prepared).await
@@ -329,7 +334,7 @@ async fn execute(
         return Err(ApiError::unavailable());
     }
     let output=app.compiler.compile(project,engine).await.map_err(|error| match error {
-        NativeError::Compilation(log)=>ApiError {status:StatusCode::BAD_REQUEST,body:json!({"error":"Compilation failed","log":log,"warnings":[],"details":"Review the log for missing packages or syntax errors."})},
+        NativeError::Compilation(log)=>ApiError {status:StatusCode::BAD_REQUEST,body:json!({"error":"Compilation failed","diagnostics":parse_diagnostics(&log),"log":log,"warnings":[],"details":"Review the log for missing packages or syntax errors."})},
         NativeError::Timeout=>ApiError {status:StatusCode::BAD_REQUEST,body:json!({"error":"Compilation failed","log":"Compilation timed out after 120 seconds.","warnings":[]})},
         NativeError::Busy=>ApiError {status:StatusCode::TOO_MANY_REQUESTS,body:json!({"error":"Compiler busy","details":"Try again after a current compilation finishes."})},
         error=>{tracing::warn!(%error,"native compilation service error");ApiError::unavailable()},
@@ -388,8 +393,11 @@ async fn detect(
             "Expected code and optional preferred compiler",
         )
     })?;
-    let preferred =
-        project::choose_engine(Some(request.preferred.as_deref().unwrap_or("pdflatex")), "")?;
+    let preferred = project::choose_engine(
+        Some(request.preferred.as_deref().unwrap_or("pdflatex")),
+        "",
+        Engine::PdfLatex,
+    )?;
     Ok(Json(
         json!({"compiler":name(detect_engine(&request.code,preferred))}),
     ))
@@ -401,7 +409,7 @@ async fn compilers(State(app): State<App>) -> Json<Value> {
 }
 async fn health(State(app): State<App>) -> Json<Value> {
     Json(
-        json!({"status":if app.ready {"healthy"}else{"degraded"},"version":env!("CARGO_PKG_VERSION"),"compilers":app.engines,"latexmk":if Path::new("/usr/bin/latexmk").is_file(){"/usr/bin/latexmk"}else{"Not found"},"compilation_ready":app.ready,"production_ready":false}),
+        json!({"status":if app.ready {"healthy"}else{"degraded"},"version":env!("CARGO_PKG_VERSION"),"compilers":app.engines,"latexmk":app.compiler.backend().latexmk().map_or_else(||"Not found".into(),|path|path.display().to_string()),"backend":app.compiler.backend().name(),"isolated":app.compiler.backend().isolated(),"compilation_ready":app.ready,"production_ready":false}),
     )
 }
 async fn readiness(State(app): State<App>) -> Response {
@@ -417,6 +425,6 @@ async fn readiness(State(app): State<App>) -> Response {
 }
 async fn capabilities(State(app): State<App>) -> Json<Value> {
     Json(
-        json!({"backends":if app.ready {vec!["native"]}else{vec![]},"compilation_ready":app.ready,"production_ready":false,"experimental":true}),
+        json!({"backends":if app.ready {vec![app.compiler.backend().name()]}else{vec![]},"isolated":app.compiler.backend().isolated(),"compilation_ready":app.ready,"production_ready":false,"experimental":true}),
     )
 }

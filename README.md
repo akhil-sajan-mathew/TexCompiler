@@ -15,9 +15,23 @@ No Python interpreter is needed by the service or included in its runtime image.
 | Docker Compose | `docker compose up --build -d` | Docker Engine, Compose plugin and a compatible Linux host |
 
 The HTTP binary automatically finds the worker beside itself. Always build or
-install **both** binaries together. Native workers require Linux; Windows users
-should use a Linux/WSL2 environment. macOS/Windows native TeX workers are not
-implemented. Docker Desktop/WSL host namespace policies must be checked separately.
+install **both** binaries together.
+
+### Backends: where TeX runs
+
+| `TEXCOMPILER_BACKEND` | Platforms | Isolation | Engines |
+|---|---|---|---|
+| `sandbox` | Linux | Bubblewrap namespaces + prlimit | pdfLaTeX, XeLaTeX, LuaLaTeX |
+| `local` | Windows, macOS, Linux | **None**: TeX Live or MiKTeX on PATH runs as you | Whatever is installed |
+| `tectonic` | Windows, macOS, Linux | **None**: [Tectonic](https://tectonic-typesetting.github.io) on PATH runs as you | XeLaTeX |
+| `auto` (default) | — | Picks `sandbox`, then `local`, then `tectonic` | — |
+
+Host backends (`local`, `tectonic`) are for **your own, trusted documents**. Shell
+escape stays off, but TeX can read files your user can read. The service refuses
+to start a host backend on a non-loopback address unless
+`TEXCOMPILER_ALLOW_UNSANDBOXED=1`. Docker and the systemd example pin `sandbox`.
+On Windows, install [Tectonic](https://tectonic-typesetting.github.io/book/latest/installation/)
+or MiKTeX/TeX Live, then build and run as below; no WSL needed.
 
 ## Install
 
@@ -186,6 +200,8 @@ rejected. Remote clients must configure authentication.
 | PORT | unset | Bind 0.0.0.0 to platform port |
 | TEXCOMPILER_API_TOKEN | unset | Optional bearer token for compilation |
 | TEXCOMPILER_WORKER | Sibling binary | Trusted same-build helper path |
+| TEXCOMPILER_BACKEND | auto | sandbox, local, tectonic or auto (see Backends) |
+| TEXCOMPILER_ALLOW_UNSANDBOXED | unset | Set to 1 to allow a host backend on a non-loopback address |
 | RUST_LOG | info | Log filter; tokens/source are not logged |
 
 ## Verify

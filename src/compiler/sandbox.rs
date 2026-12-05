@@ -1,4 +1,5 @@
-use std::{path::Path, process::Stdio};
+use super::Backend;
+use std::{path::Path, process::Stdio, time::Duration};
 use tokio::process::Command;
 
 pub(crate) fn command(project: &Path, worker: &Path) -> Command {
@@ -88,6 +89,34 @@ pub(crate) fn command(project: &Path, worker: &Path) -> Command {
     ]);
     command
         .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
+/// Unsandboxed host worker: TeX runs as the current user, so only trusted
+/// documents belong here. Shell escape stays off and TeX Live's file access is
+/// restricted to the project (`openin_any`/`openout_any=p`); MiKTeX ignores those.
+pub(crate) fn host_command(
+    project: &Path,
+    output: &Path,
+    worker: &Path,
+    backend: Backend,
+    timeout: Duration,
+) -> Command {
+    let mut command = Command::new(worker);
+    command
+        .current_dir(project)
+        .env_remove("TEXCOMPILER_SANDBOX")
+        .env("TEXCOMPILER_WORKER_MODE", backend.name())
+        .env("TEXCOMPILER_OUTPUT", output)
+        .env("TEXCOMPILER_TIMEOUT_MS", timeout.as_millis().to_string())
+        .env("TEXMFOUTPUT", output)
+        .env("openin_any", "p")
+        .env("openout_any", "p")
+        .env("shell_escape", "f")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
