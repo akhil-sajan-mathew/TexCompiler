@@ -44,5 +44,9 @@ jobs:
           fi
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
+      - name: Install Tectonic for the host-backend gate
+        uses: wtfjoke/setup-tectonic@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run explicit native and isolation gates (no skips)
         run: cargo test --locked --all-features -- --include-ignored

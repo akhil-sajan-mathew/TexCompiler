@@ -1,5 +1,6 @@
 use super::{
-    Engine,
+    Backend, Engine,
+    backend::sandbox_tools_present,
     protocol::{self, Request, Response},
     sandbox,
 };
@@ -45,17 +46,30 @@ pub enum NativeError {
 #[derive(Clone)]
 pub struct NativeCompiler {
     worker: PathBuf,
+    backend: Backend,
     timeout: Duration,
     slots: Arc<Semaphore>,
 }
 impl NativeCompiler {
     /// Configure a trusted same-build helper, never a path supplied by a client.
+    /// Uses the isolated Linux sandbox.
     pub fn new(worker: PathBuf) -> Self {
+        Self::with_backend(worker, Backend::Sandbox)
+    }
+
+    /// Like [`NativeCompiler::new`], choosing where TeX runs. Host backends are
+    /// unsandboxed: use them only for trusted documents.
+    pub fn with_backend(worker: PathBuf, backend: Backend) -> Self {
         Self {
             worker,
+            backend,
             timeout: Duration::from_secs(120),
             slots: Arc::new(Semaphore::new(2)),
         }
+    }
+
+    pub fn backend(&self) -> Backend {
+        self.backend
     }
 
     /// Shorten the wall deadline. Values above the 120-second ceiling are capped.
@@ -84,14 +98,11 @@ impl NativeCompiler {
             .worker
             .canonicalize()
             .map_err(|_| NativeError::Unavailable)?;
-        if !worker.is_file()
-            || !cfg!(target_os = "linux")
-            || !["/usr/bin/bwrap", "/usr/bin/prlimit"]
-                .iter()
-                .all(|p| std::path::Path::new(p).is_file())
-        {
+        let backend = self.backend;
+        if !worker.is_file() || (backend == Backend::Sandbox && !sandbox_tools_present()) {
             return Err(NativeError::Unavailable);
         }
+        let timeout = self.timeout;
         let request = serde_json::to_vec(&Request {
             engine,
             main_file: project.main_file().into(),
@@ -118,7 +129,27 @@ impl NativeCompiler {
                 if tokio::time::Instant::now() >= deadline {
                     return Err(NativeError::Timeout);
                 }
-                let mut child = sandbox::command(workspace.path(), &worker).spawn()?;
+                // Host workers write into a separate private directory, removed with it.
+                let output = if backend == Backend::Sandbox {
+                    None
+                } else {
+                    Some(
+                        tempfile::Builder::new()
+                            .prefix("texcompiler-out-")
+                            .tempdir()?,
+                    )
+                };
+                let mut child = match &output {
+                    None => sandbox::command(workspace.path(), &worker),
+                    Some(output) => sandbox::host_command(
+                        workspace.path(),
+                        output.path(),
+                        &worker,
+                        backend,
+                        timeout,
+                    ),
+                }
+                .spawn()?;
                 let result = tokio::select! {
                     result = exchange(&mut child, &request) => result,
                     _ = tokio::time::sleep_until(deadline) => Err(NativeError::Timeout),
@@ -128,6 +159,7 @@ impl NativeCompiler {
                     let _ = child.kill().await;
                 }
                 let _ = child.wait().await;
+                drop(output);
                 drop(workspace);
                 result.and_then(|bytes| decode(&bytes, engine))
             }
@@ -205,7 +237,10 @@ fn decode(bytes: &[u8], expected: Engine) -> Result<Compilation, NativeError> {
                 || log.len() > protocol::MAX_DIAGNOSTICS
                 || engine_version.len() > 16 * 1024
                 || warnings.iter().map(String::len).sum::<usize>() > protocol::MAX_DIAGNOSTICS
-                || !matches!(method.as_str(), "latexmk" | "direct-three-pass")
+                || !matches!(
+                    method.as_str(),
+                    "latexmk" | "direct-three-pass" | "tectonic"
+                )
             {
                 return Err(NativeError::Protocol);
             }

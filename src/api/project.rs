@@ -23,16 +23,23 @@ fn default_main() -> String {
     "document.tex".into()
 }
 
-pub(super) fn choose_engine(name: Option<&str>, code: &str) -> Result<Engine, ApiError> {
+pub(super) fn choose_engine(
+    name: Option<&str>,
+    code: &str,
+    default: Engine,
+) -> Result<Engine, ApiError> {
     match name.filter(|name| !name.is_empty()) {
         Some(name) => name.parse().map_err(|_| {
             ApiError::bad("Unsupported compiler", "Use pdflatex, xelatex or lualatex")
         }),
-        None => Ok(detect_engine(code, Engine::PdfLatex)),
+        None => Ok(detect_engine(code, default)),
     }
 }
 
-pub(super) fn prepare(request: CompileRequest) -> Result<(Project, Engine, String), ApiError> {
+pub(super) fn prepare(
+    request: CompileRequest,
+    default: Engine,
+) -> Result<(Project, Engine, String), ApiError> {
     if request
         .backend
         .as_deref()
@@ -89,7 +96,7 @@ pub(super) fn prepare(request: CompileRequest) -> Result<(Project, Engine, Strin
         main = "document.tex".to_owned();
         files.insert(main.clone(), code.into_bytes());
     }
-    let engine = choose_engine(request.compiler.as_deref(), &source)?;
+    let engine = choose_engine(request.compiler.as_deref(), &source, default)?;
     let project = Project::new(files, main.clone())
         .map_err(|error| ApiError::bad("Invalid project", error.to_string()))?;
     Ok((project, engine, main))
@@ -99,6 +106,7 @@ pub(super) fn unzip(
     bytes: Vec<u8>,
     main: String,
     compiler: Option<String>,
+    default: Engine,
 ) -> Result<(Project, Engine, String), ApiError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
         .map_err(|_| ApiError::bad("Failed to unpack ZIP", "Invalid ZIP archive"))?;
@@ -163,7 +171,7 @@ pub(super) fn unzip(
         }
         files.insert(name, bytes);
     }
-    let engine = choose_engine(compiler.as_deref(), &source)?;
+    let engine = choose_engine(compiler.as_deref(), &source, default)?;
     let project = Project::new(files, main.clone())
         .map_err(|e| ApiError::bad("Invalid project", e.to_string()))?;
     Ok((project, engine, main))

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::{env, error::Error};
-use texcompiler::config::ServiceConfig;
+use texcompiler::{compiler::Backend, config::ServiceConfig};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -21,12 +21,41 @@ async fn main() -> Result<(), Box<dyn Error>> {
         read("PORT")?.as_deref(),
         read("TEXCOMPILER_API_TOKEN")?,
     )?;
+    let backend = match read("TEXCOMPILER_BACKEND")?.as_deref() {
+        None | Some("" | "auto") => Backend::detect().unwrap_or_else(|| {
+            tracing::warn!(
+                "no sandbox, TeX distribution or Tectonic found; compilation unavailable"
+            );
+            Backend::Sandbox
+        }),
+        Some(name) => name.parse::<Backend>()?,
+    };
+    if !backend.isolated()
+        && !config.bind.ip().is_loopback()
+        && read("TEXCOMPILER_ALLOW_UNSANDBOXED")?.as_deref() != Some("1")
+    {
+        return Err(format!(
+            "the {} backend is unsandboxed; bind to loopback, use the sandbox backend, \
+             or set TEXCOMPILER_ALLOW_UNSANDBOXED=1 for trusted documents only",
+            backend.name()
+        )
+        .into());
+    }
+    if !backend.isolated() {
+        tracing::warn!(
+            backend = backend.name(),
+            "TeX runs unsandboxed; compile trusted documents only"
+        );
+    }
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
-    tracing::info!(address = %listener.local_addr()?, "Rust service listening");
+    tracing::info!(address = %listener.local_addr()?, backend = backend.name(), "Rust service listening");
     let worker = env::var_os("TEXCOMPILER_WORKER")
         .map(std::path::PathBuf::from)
-        .unwrap_or(env::current_exe()?.with_file_name("texcompiler-worker"));
-    let app = texcompiler::configured_router(worker, config.token).await;
+        .unwrap_or(
+            env::current_exe()?
+                .with_file_name(format!("texcompiler-worker{}", env::consts::EXE_SUFFIX)),
+        );
+    let app = texcompiler::backend_router(worker, backend, config.token).await;
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             #[cfg(unix)]

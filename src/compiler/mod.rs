@@ -1,4 +1,8 @@
-//! Experimental native compilation; not wired to HTTP compilation routes.
+//! Native compilation through the Linux sandbox or an unsandboxed host backend.
+mod backend;
+pub use backend::Backend;
+mod diagnostics;
+pub use diagnostics::{Diagnostic, parse_diagnostics};
 mod engine;
 pub use engine::Engine;
 mod native;

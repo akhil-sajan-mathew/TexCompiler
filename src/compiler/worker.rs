@@ -1,23 +1,47 @@
-use super::protocol::{self, Request, Response};
+use super::{
+    Backend, Engine,
+    protocol::{self, Request, Response},
+};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
     fs::File,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 
-/// Internal executable entry point. Only the trusted supervisor may invoke it
-/// with project mounts and resource limits; this is not an HTTP handler.
+/// Internal executable entry point. Only the trusted supervisor may invoke it:
+/// inside the sandbox (`TEXCOMPILER_SANDBOX=1`, cwd `/project`) or as an
+/// unsandboxed host worker (`TEXCOMPILER_WORKER_MODE`). This is not an HTTP handler.
 ///
 /// # Errors
 /// Returns IO/protocol errors; normal compilation failures are encoded on stdout.
 pub fn worker_main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::var("TEXCOMPILER_SANDBOX").as_deref() != Ok("1")
-        || std::env::current_dir()? != Path::new("/project")
-    {
-        return Err("worker requires its private sandbox".into());
-    }
+    let sandboxed = std::env::var("TEXCOMPILER_SANDBOX").as_deref() == Ok("1")
+        && std::env::current_dir()? == Path::new("/project");
+    let (backend, output, deadline) = if sandboxed {
+        // The sandbox's prlimit and the supervisor's deadline bound the run.
+        (Backend::Sandbox, PathBuf::from("/output"), None)
+    } else {
+        let backend = match std::env::var("TEXCOMPILER_WORKER_MODE").as_deref() {
+            Ok("local") => Backend::Local,
+            Ok("tectonic") => Backend::Tectonic,
+            _ => {
+                return Err("worker requires its private sandbox or a supervisor host mode".into());
+            }
+        };
+        let output = PathBuf::from(std::env::var_os("TEXCOMPILER_OUTPUT").ok_or("missing output")?);
+        if !output.is_absolute() || !output.is_dir() {
+            return Err("output must be an existing absolute directory".into());
+        }
+        let millis: u64 = std::env::var("TEXCOMPILER_TIMEOUT_MS")?.parse()?;
+        (
+            backend,
+            output,
+            Some(Instant::now() + Duration::from_millis(millis)),
+        )
+    };
     let mut bytes = Vec::new();
     io::stdin()
         .take((protocol::MAX_REQUEST + 1) as u64)
@@ -30,9 +54,10 @@ pub fn worker_main() -> Result<(), Box<dyn std::error::Error>> {
     if !request.main_file.ends_with(".tex") {
         return Err("main file must be .tex".into());
     }
-    let result = compile(&request).unwrap_or_else(|_| Response::Failure {
-        log: "native worker could not prepare or validate output".into(),
-    });
+    let result =
+        compile(&request, backend, &output, deadline).unwrap_or_else(|_| Response::Failure {
+            log: "native worker could not prepare or validate output".into(),
+        });
     serde_json::to_writer(io::stdout().lock(), &result)?;
     Ok(())
 }
@@ -47,14 +72,14 @@ fn read_bounded(path: &Path, limit: usize) -> io::Result<(Vec<u8>, bool)> {
     Ok((bytes, truncated))
 }
 
-fn diagnostics(job: &str) -> String {
+fn diagnostics(output: &Path, job: &str) -> String {
     let mut log = String::new();
     for path in [
-        format!("/output/{job}.log"),
-        "/output/.texcompiler/process.log".into(),
+        output.join(format!("{job}.log")),
+        output.join(".texcompiler").join("process.log"),
     ] {
         let (bytes, truncated) =
-            read_bounded(Path::new(&path), protocol::MAX_DIAGNOSTICS / 2 - 128).unwrap_or_default();
+            read_bounded(&path, protocol::MAX_DIAGNOSTICS / 2 - 128).unwrap_or_default();
         log.push_str(&String::from_utf8_lossy(&bytes));
         if truncated {
             log.push_str("\n[diagnostics truncated]\n");
@@ -65,57 +90,109 @@ fn diagnostics(job: &str) -> String {
     log
 }
 
-fn compile(request: &Request) -> Result<Response, Box<dyn std::error::Error>> {
+/// Run a child to completion, killing it at the host-mode deadline.
+// shortcut: kills only the direct child; latexmk/wrapper grandchildren can outlive a
+// timeout or a cancelled request on the host. Upgrade: Windows Job Objects / Unix process groups.
+fn run(command: &mut Command, deadline: Option<Instant>) -> io::Result<bool> {
+    let mut child = command.spawn()?;
+    let Some(deadline) = deadline else {
+        return Ok(child.wait()?.success());
+    };
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status.success());
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn compile(
+    request: &Request,
+    backend: Backend,
+    output: &Path,
+    deadline: Option<Instant>,
+) -> Result<Response, Box<dyn std::error::Error>> {
     let job = super::engine::job_name(&request.main_file);
-    std::fs::create_dir_all("/output/.texcompiler")?;
-    let executable = request.engine.executable();
-    if !Path::new(executable).is_file() {
+    let meta = output.join(".texcompiler");
+    std::fs::create_dir_all(&meta)?;
+    if backend == Backend::Tectonic && request.engine != Engine::XeLatex {
+        return Ok(Response::Failure {
+            log: "The tectonic backend provides xelatex only. Choose xelatex, or install \
+                  TeX Live or MiKTeX for pdflatex and lualatex."
+                .into(),
+        });
+    }
+    let Some(executable) = backend.executable(request.engine) else {
         return Ok(Response::Failure {
             log: "requested engine is not installed".into(),
         });
-    }
-    let version_file = File::create("/output/.texcompiler/version.log")?;
-    let status = Command::new(executable)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(version_file.try_clone()?)
-        .stderr(version_file)
-        .status()?;
-    if !status.success() {
+    };
+    let version_path = meta.join("version.log");
+    let version_file = File::create(&version_path)?;
+    let probed = run(
+        Command::new(&executable)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(version_file.try_clone()?)
+            .stderr(version_file),
+        deadline,
+    )?;
+    if !probed {
         return Ok(Response::Failure {
             log: "engine version probe failed".into(),
         });
     }
-    let (version, _) = read_bounded(Path::new("/output/.texcompiler/version.log"), 16 * 1024)?;
+    let (version, _) = read_bounded(&version_path, 16 * 1024)?;
     let engine_version = String::from_utf8_lossy(&version)
         .lines()
         .next()
         .unwrap_or("")
         .to_owned();
-    let latexmk = Path::new("/usr/bin/latexmk").is_file();
-    for _ in 0..if latexmk { 1 } else { 3 } {
-        let output = File::create("/output/.texcompiler/process.log")?;
-        let status = Command::new(if latexmk {
-            "/usr/bin/latexmk"
-        } else {
-            executable
-        })
-        .args(request.engine.arguments(&request.main_file, latexmk))
-        .current_dir("/project")
-        .stdin(Stdio::null())
-        .stdout(output.try_clone()?)
-        .stderr(output)
-        .status()?;
-        if !status.success() {
+    // TeX accepts forward slashes everywhere, including Windows drive paths.
+    let out = output.to_string_lossy().replace('\\', "/");
+    let latexmk = backend.latexmk();
+    let (program, args, passes, method) = match (backend, latexmk) {
+        (Backend::Tectonic, _) => (
+            executable,
+            super::engine::tectonic_arguments(&request.main_file, &out),
+            1,
+            "tectonic",
+        ),
+        (_, Some(latexmk)) => (
+            latexmk,
+            request.engine.arguments_in(&request.main_file, true, &out),
+            1,
+            "latexmk",
+        ),
+        (_, None) => (
+            executable,
+            request.engine.arguments_in(&request.main_file, false, &out),
+            3,
+            "direct-three-pass",
+        ),
+    };
+    for _ in 0..passes {
+        let log = File::create(meta.join("process.log"))?;
+        let succeeded = run(
+            Command::new(&program)
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(log.try_clone()?)
+                .stderr(log),
+            deadline,
+        )?;
+        if !succeeded {
             return Ok(Response::Failure {
-                log: diagnostics(job),
+                log: diagnostics(output, job),
             });
         }
     }
-    let (pdf, truncated) = read_bounded(
-        &Path::new("/output").join(format!("{job}.pdf")),
-        protocol::MAX_PDF,
-    )?;
+    let (pdf, truncated) = read_bounded(&output.join(format!("{job}.pdf")), protocol::MAX_PDF)?;
     if truncated {
         return Ok(Response::Failure {
             log: "PDF exceeds output limit".into(),
@@ -128,8 +205,8 @@ fn compile(request: &Request) -> Result<Response, Box<dyn std::error::Error>> {
             log: "output PDF has no pages".into(),
         });
     }
-    let log = diagnostics(job);
-    let warnings = final_warnings(Path::new("/output"), job);
+    let log = diagnostics(output, job);
+    let warnings = final_warnings(output, job);
     // Drop parsed objects before allocating the base64 transport envelope.
     drop(document);
     Ok(Response::Success {
@@ -137,12 +214,7 @@ fn compile(request: &Request) -> Result<Response, Box<dyn std::error::Error>> {
         page_count,
         engine: request.engine,
         engine_version,
-        method: if latexmk {
-            "latexmk"
-        } else {
-            "direct-three-pass"
-        }
-        .into(),
+        method: method.into(),
         log,
         warnings,
     })
