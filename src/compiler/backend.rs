@@ -47,9 +47,10 @@ impl Backend {
         self == Self::Sandbox
     }
 
-    /// Prefer isolation, then a full host TeX distribution, then Tectonic.
+    /// The first backend that can compile here: isolation, then a full host TeX
+    /// distribution, then Tectonic. Sandbox tools without TeX do not count.
     pub fn detect() -> Option<Self> {
-        if sandbox_tools_present() {
+        if sandbox_tools_present() && !Self::Sandbox.engines().is_empty() {
             Some(Self::Sandbox)
         } else if !Self::Local.engines().is_empty() {
             Some(Self::Local)
