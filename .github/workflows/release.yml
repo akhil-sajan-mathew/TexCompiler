@@ -13,36 +13,41 @@ jobs:
     uses: ./.github/workflows/container.yml
   dependencies:
     uses: ./.github/workflows/dependencies.yml
+  package:
+    uses: ./.github/workflows/package.yml
   publish:
-    needs: [rust, native, container, dependencies]
+    needs: [rust, native, container, dependencies, package]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - name: Require the tag to match the source version
         run: |
-          node -e 'const fs=require("node:fs"); const version=fs.readFileSync("Cargo.toml","utf8").match(/^version = "([^"]+)"/m)[1]; if(process.env.GITHUB_REF_NAME!==`v${version}`)process.exit(1)'
-      - run: rustup toolchain install 1.100.0 --profile minimal
-      - run: cargo build --locked --release --bins
-      - name: Package the native binary and operational guides
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$GITHUB_REF_NAME" = "v$version"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums, installers and package manifests
         run: |
-          mkdir -p dist/package/docs
-          cp target/release/texcompiler README.md dist/package/
-          cp docs/INSTALLATION.md docs/DEPLOYMENT.md docs/API.md docs/SECURITY.md dist/package/docs/
-          bash scripts/dev/collect-rust-licenses.sh dist/package/licenses
-          tar -C dist/package -czf "dist/texcompiler-${GITHUB_REF_NAME}-linux-x86_64.tar.gz" .
+          cp install.sh install.ps1 dist/
+          bash scripts/release/manifests.sh "${GITHUB_REF_NAME#v}" dist "$GITHUB_REPOSITORY"
+          (cd dist && sha256sum * > SHA256SUMS)
       - uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
-          files: dist/*.tar.gz
+          files: dist/*
           body: |
-            Native Rust service and worker for Linux x86_64.
-            Install the documented TeX Live/Bubblewrap dependencies, keep both binaries together,
-            then run ./texcompiler. See the included installation/deployment guides.
-            No Python runtime is required. Release publication is gated by Rust, native,
-            restricted-container/browser and dependency checks.
+            One `texcompiler` executable for Windows x64, macOS (Apple silicon and Intel)
+            and Linux x64/arm64 (static). Install with:
+
+            - Windows: `irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex`
+            - macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh`
+            - Scoop: `scoop install https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/texcompiler.json`
+
+            Then run `texcompiler doctor --install-tectonic` once. Every archive is listed in
+            SHA256SUMS. Publication is gated by Rust, native, container and dependency checks.

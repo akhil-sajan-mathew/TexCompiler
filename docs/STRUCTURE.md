@@ -15,6 +15,8 @@
 | fixtures/ | Trusted compatibility sources and project assets |
 | scripts/dev/ | Optional development launcher |
 | scripts/verification/ | Browser/container and migration evidence tooling |
+| scripts/release/ | Scoop and winget manifests generated at release time |
+| install.ps1, install.sh | One-line installers that verify release checksums |
 | deploy/ | Container policy, systemd template and environment example |
 | docs/ | Current guides, evidence and clearly historical plans |
 | plugins/texcompiler/ | Claude Code plugin: MCP server config and the latex-compile skill |
