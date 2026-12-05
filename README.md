@@ -5,6 +5,33 @@ the browser IDE and compiles LaTeX through isolated native TeX Live workers.
 Python application code, dependency manifests and launchers have been removed.
 No Python interpreter is needed by the service or included in its runtime image.
 
+## Quick start
+
+Install the single `texcompiler` executable (checksum-verified, no admin rights):
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/akhil-sajan-mathew/TexCompiler/main/install.ps1 | iex
+```
+
+```sh
+# macOS and Linux
+curl -fsSL https://raw.githubusercontent.com/akhil-sajan-mathew/TexCompiler/main/install.sh | sh
+```
+
+Then, in a new terminal:
+
+```sh
+texcompiler doctor --install-tectonic   # one-time: a pinned TeX engine, no TeX Live needed
+texcompiler compile paper/main.tex      # writes paper/main.pdf
+texcompiler serve --project paper/      # live preview at http://127.0.0.1:8001/preview
+```
+
+To use it from an AI tool (Claude Code, Cursor, Codex...) see [docs/AI.md](docs/AI.md).
+The [releases page](https://github.com/akhil-sajan-mathew/TexCompiler/releases) has
+archives for Windows x64, macOS (Apple silicon and Intel) and Linux x64/arm64, plus a
+Scoop manifest. Building from source and hosting are covered below.
+
 ## Choose how to run
 
 | Method | Start command | Dependencies |

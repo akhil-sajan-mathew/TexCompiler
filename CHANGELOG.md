@@ -13,6 +13,9 @@
   plugin and setup guides for MCP clients and CLI-only agents (docs/AI.md).
 - Add `texcompiler serve --project DIR`: recompile on every save and show the PDF
   and errors at `/preview`, keeping the last good PDF; loopback only.
+- Releases ship `texcompiler` for Windows x64, macOS arm64/x64 and static Linux
+  x64/arm64, with SHA256SUMS, checksum-verifying `install.ps1`/`install.sh`, and
+  Scoop and winget manifests. Pull requests build and smoke-test every archive.
 
 ## 2.0.0-rc.1 — Rust cutover candidate
 

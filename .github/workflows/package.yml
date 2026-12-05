@@ -1,0 +1,75 @@
+name: Package
+# Builds the downloadable binaries. Runs on pull requests so packaging breaks
+# before a release, and from release.yml to produce the published archives.
+on:
+  workflow_call:
+  pull_request:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, run: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, run: true }
+          - { os: macos-latest, target: x86_64-apple-darwin, run: false }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, run: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, run: true }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      # rust-toolchain.toml pins the compiler; add the target to that toolchain.
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Smoke-test the binary
+        if: matrix.run
+        run: |
+          bin=target/${{ matrix.target }}/release/texcompiler
+          "$bin" --version
+          # Exit 3 only means no TeX on this runner; anything else is a broken build.
+          "$bin" doctor --json || test $? -eq 3
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          name="texcompiler-${version}-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp README.md CHANGELOG.md "dist/$name/"
+          cp docs/AI.md "dist/$name/AI.md"
+          bash scripts/dev/collect-rust-licenses.sh "dist/$name/licenses"
+          if [[ "${{ matrix.target }}" == *windows* ]]; then
+            cp target/${{ matrix.target }}/release/texcompiler.exe "dist/$name/"
+            (cd dist && 7z a -tzip "$name.zip" "$name" >/dev/null)
+          else
+            cp target/${{ matrix.target }}/release/texcompiler "dist/$name/"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          fi
+          rm -rf "dist/$name"
+      - name: Test install.sh against this build
+        if: matrix.run && !contains(matrix.target, 'windows')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p "$RUNNER_TEMP/rel" && cp dist/* "$RUNNER_TEMP/rel/"
+          (cd "$RUNNER_TEMP/rel" && shasum -a 256 *.tar.gz > SHA256SUMS)
+          sed "s|https://github.com/\$repo/releases/download/v\$version|file://$RUNNER_TEMP/rel|" install.sh > "$RUNNER_TEMP/install.sh"
+          TEXCOMPILER_VERSION=$version TEXCOMPILER_INSTALL_DIR="$RUNNER_TEMP/bin" sh "$RUNNER_TEMP/install.sh"
+          "$RUNNER_TEMP/bin/texcompiler" --version
+          echo "0000  texcompiler-$version-${{ matrix.target }}.tar.gz" > "$RUNNER_TEMP/rel/SHA256SUMS"
+          if TEXCOMPILER_VERSION=$version TEXCOMPILER_INSTALL_DIR="$RUNNER_TEMP/bad" sh "$RUNNER_TEMP/install.sh"; then
+            echo "installed despite a bad checksum" >&2; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/bad/texcompiler"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
